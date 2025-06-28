@@ -338,28 +338,6 @@ static const struct libinput_interface_backend interface_backend = {
 LIBINPUT_EXPORT struct libinput *
 libinput_udev_create_context(const struct libinput_interface *interface,
                              void *user_data, struct udev *udev) {
-
-  /* one-time banner so you know this build is loading */
-  fprintf(stderr, "[HOWDY HOWDY HOWDY] v%s: running custom build\n",
-          LIBINPUT_VERSION);
-
-  struct udev_input *input;
-
-  if (!interface || !udev)
-    return NULL;
-
-  input = zalloc(sizeof *input);
-
-  if (libinput_init(&input->base, interface, &interface_backend, user_data) !=
-      0) {
-    libinput_unref(&input->base);
-    free(input);
-    return NULL;
-  }
-
-  input->udev = udev_ref(udev);
-
-  return &input->base;
   struct udev_input *input;
 
   if (!interface || !udev)

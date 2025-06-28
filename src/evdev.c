@@ -998,29 +998,65 @@ static inline bool evdev_init_accel(struct evdev_device *device,
                                     enum libinput_config_accel_profile which) {
   struct motion_filter *filter = NULL;
 
-  if (which == LIBINPUT_CONFIG_ACCEL_PROFILE_CUSTOM)
+  const char *device_name = libinput_device_get_name(&device->base);
+
+  if (which == LIBINPUT_CONFIG_ACCEL_PROFILE_CUSTOM) {
     filter = create_custom_accelerator_filter();
-  else if (device->tags & EVDEV_TAG_TRACKPOINT) {
-    if (which == LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT)
+    fprintf(stderr,
+            "[ACCEL DEBUG] Device %s: Using custom accelerator filter\n",
+            device_name);
+  } else if (device->tags & EVDEV_TAG_TRACKPOINT) {
+    if (which == LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT) {
       filter = create_pointer_accelerator_filter_trackpoint_flat(
           device->trackpoint_multiplier);
-    else
+      fprintf(stderr,
+              "[ACCEL DEBUG] Device %s: Using trackpoint flat accelerator "
+              "filter (multiplier: %.2f)\n",
+              device_name, device->trackpoint_multiplier);
+    } else {
       filter = create_pointer_accelerator_filter_trackpoint(
           device->trackpoint_multiplier, device->use_velocity_averaging);
+      fprintf(stderr,
+              "[ACCEL DEBUG] Device %s: Using trackpoint adaptive accelerator "
+              "filter (multiplier: %.2f, velocity_avg: %s)\n",
+              device_name, device->trackpoint_multiplier,
+              device->use_velocity_averaging ? "true" : "false");
+    }
   } else {
-    if (which == LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT)
+    if (which == LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT) {
       filter = create_pointer_accelerator_filter_flat(device->dpi);
-    else if (device->dpi < DEFAULT_MOUSE_DPI)
+      fprintf(
+          stderr,
+          "[ACCEL DEBUG] Device %s: Using flat accelerator filter (dpi: %d)\n",
+          device_name, device->dpi);
+    } else if (device->dpi < DEFAULT_MOUSE_DPI) {
       filter = create_pointer_accelerator_filter_linear_low_dpi(
           device->dpi, device->use_velocity_averaging);
+      fprintf(stderr,
+              "[ACCEL DEBUG] Device %s: Using linear low-dpi accelerator "
+              "filter (dpi: %d, velocity_avg: %s)\n",
+              device_name, device->dpi,
+              device->use_velocity_averaging ? "true" : "false");
+    }
   }
 
-  if (!filter)
+  if (!filter) {
     filter = create_pointer_accelerator_filter_linear(
         device->dpi, device->use_velocity_averaging);
+    fprintf(stderr,
+            "[ACCEL DEBUG] Device %s: Using fallback linear accelerator filter "
+            "(dpi: %d, velocity_avg: %s)\n",
+            device_name, device->dpi,
+            device->use_velocity_averaging ? "true" : "false");
+  }
 
-  if (!filter)
+  if (!filter) {
+    fprintf(
+        stderr,
+        "[ACCEL DEBUG] Device %s: Failed to create any accelerator filter\n",
+        device_name);
     return false;
+  }
 
   evdev_device_init_pointer_acceleration(device, filter);
 

@@ -361,6 +361,10 @@ LIBINPUT_EXPORT int libinput_udev_assign_seat(struct libinput *libinput,
                                               const char *seat_id) {
   struct udev_input *input = (struct udev_input *)libinput;
 
+  /* one-time banner so you know this build is loading */
+  fprintf(stderr, "[HOWDY HOWDY HOWDY] v%s: running custom build\n",
+          LIBINPUT_VERSION);
+
   if (!seat_id)
     return -1;
 

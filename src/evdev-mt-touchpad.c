@@ -2630,9 +2630,15 @@ static bool tp_init_accel(struct tp_dispatch *tp,
   struct motion_filter *filter;
   int dpi = device->dpi;
   bool use_v_avg = device->use_velocity_averaging;
+  const char *device_name = libinput_device_get_name(&device->base);
 
   res_x = tp->device->abs.absinfo_x->resolution;
   res_y = tp->device->abs.absinfo_y->resolution;
+
+  fprintf(stderr,
+          "[ACCEL DEBUG] Touchpad %s: Initializing acceleration (profile: %d, "
+          "dpi: %d, velocity_avg: %s, res_x: %d, res_y: %d)\n",
+          device_name, which, dpi, use_v_avg ? "true" : "false", res_x, res_y);
 
   /*
    * Not all touchpads report the same amount of units/mm (resolution).
@@ -2645,13 +2651,30 @@ static bool tp_init_accel(struct tp_dispatch *tp,
   tp->accel.y_scale_coeff = (DEFAULT_MOUSE_DPI / 25.4) / res_y;
   tp->accel.xy_scale_coeff = 1.0 * res_x / res_y;
 
+  fprintf(stderr,
+          "[ACCEL DEBUG] Touchpad %s: Scale coefficients - x: %.4f, y: %.4f, "
+          "xy: %.4f\n",
+          device_name, tp->accel.x_scale_coeff, tp->accel.y_scale_coeff,
+          tp->accel.xy_scale_coeff);
+
   if (which == LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT) {
     filter = create_pointer_accelerator_filter_touchpad_flat(dpi);
+    fprintf(
+        stderr,
+        "[ACCEL DEBUG] Touchpad %s: Using flat accelerator filter (dpi: %d)\n",
+        device_name, dpi);
   } else if (which == LIBINPUT_CONFIG_ACCEL_PROFILE_CUSTOM) {
     filter = create_custom_accelerator_filter();
+    fprintf(stderr,
+            "[ACCEL DEBUG] Touchpad %s: Using custom accelerator filter\n",
+            device_name);
   } else if (evdev_device_has_model_quirk(device, QUIRK_MODEL_LENOVO_X230) ||
              tp->device->model_flags & EVDEV_MODEL_LENOVO_X220_TOUCHPAD_FW81) {
     filter = create_pointer_accelerator_filter_lenovo_x230(dpi, use_v_avg);
+    fprintf(stderr,
+            "[ACCEL DEBUG] Touchpad %s: Using Lenovo X230 accelerator filter "
+            "(dpi: %d, velocity_avg: %s)\n",
+            device_name, dpi, use_v_avg ? "true" : "false");
   } else {
     uint64_t eds_threshold = 0;
     uint64_t eds_value = 0;
@@ -2659,13 +2682,32 @@ static bool tp_init_accel(struct tp_dispatch *tp,
     if (libevdev_get_id_bustype(device->evdev) == BUS_BLUETOOTH) {
       eds_threshold = ms2us(50);
       eds_value = ms2us(10);
+      fprintf(stderr,
+              "[ACCEL DEBUG] Touchpad %s: Bluetooth device detected, setting "
+              "EDS threshold: %lu, EDS value: %lu\n",
+              device_name, eds_threshold, eds_value);
     }
     filter = create_pointer_accelerator_filter_touchpad(dpi, eds_threshold,
                                                         eds_value, use_v_avg);
+    fprintf(stderr,
+            "[ACCEL DEBUG] Touchpad %s: Using standard touchpad accelerator "
+            "filter (dpi: %d, eds_threshold: %lu, eds_value: %lu, "
+            "velocity_avg: %s)\n",
+            device_name, dpi, eds_threshold, eds_value,
+            use_v_avg ? "true" : "false");
   }
 
-  if (!filter)
+  if (!filter) {
+    fprintf(stderr,
+            "[ACCEL DEBUG] Touchpad %s: Failed to create accelerator filter\n",
+            device_name);
     return false;
+  }
+
+  fprintf(
+      stderr,
+      "[ACCEL DEBUG] Touchpad %s: Successfully created accelerator filter\n",
+      device_name);
 
   evdev_device_init_pointer_acceleration(tp->device, filter);
 

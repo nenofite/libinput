@@ -219,10 +219,10 @@ touchpad_accel_profile_linear(struct motion_filter *filter,
 		double x; /* input speed in device units/ms */
 		double y; /* output speed factor */
 	} curve[] = {{0.0, 0.0},
-		     {0.43, 1.37},
-		     {1.25, 5.30},
-		     {3.86, 24.30},
-		     {40.0, 568.0}};
+		     {0.43, 1.37 / 0.43},
+		     {1.25, 5.30 / 1.25},
+		     {3.86, 24.30 / 3.86},
+		     {40.0, 568.0 / 40.0}};
 	const int npoints = ARRAY_LENGTH(curve);
 
 	/* Convert to in/s */
@@ -251,7 +251,7 @@ touchpad_accel_profile_linear(struct motion_filter *filter,
 	// The Y values in the curve are speed, not coefficients, so we need to
 	// divide by the speed to get a coefficient we can return.
 	// Causes issues?
-	factor /= speed_in == 0 ? 1 : speed_in;
+	// factor /= speed_in == 0 ? 1 : speed_in;
 
 	factor *= accel_filter->speed_factor;
 	return factor * TP_MAGIC_SLOWDOWN;

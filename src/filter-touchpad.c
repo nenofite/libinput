@@ -223,11 +223,11 @@ touchpad_accel_profile_linear(struct motion_filter *filter,
 			  //              {1.25000, 5.30001},
 			  //              {3.86001, 24.30001},
 			  //              {40.00000, 568.00000}};
-	} curve[] = {{0.00000, 0.00000},
-		     {0.43001, 0.51667},
-		     {1.25000, 0.70667},
-		     {3.86001, 1.04834},
-		     {400.00000, 4.0}};
+	} curve[] = {{0.0, 0.0},
+		     {0.43, 0.52},
+		     {1.25, 0.71},
+		     {3.86, 1.05},
+		     {400.0, 4.0}};
 	const int npoints = ARRAY_LENGTH(curve);
 
 	/* Convert to mm/s because that's something one can understand */

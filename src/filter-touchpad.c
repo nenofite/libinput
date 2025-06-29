@@ -187,11 +187,13 @@ double touchpad_accel_profile_linear(struct motion_filter *filter, void *data,
                {0.43001, 0.51667},
                {1.25000, 0.70667},
                {3.86001, 1.04834},
-               {40.00000, 2.33334}};
+               {400.00000, 4.0}};
   const int npoints = ARRAY_LENGTH(curve);
 
   /* Convert to mm/s because that's something one can understand */
   speed_in = v_us2s(speed_in) * 25.4 / accel_filter->dpi;
+
+  fprintf(stderr, "[BEN DEBUG] %f mm/s\n", speed_in);
 
   // /* Convert speed to device units/ms.
   //  * speed_in is in device units/µs.

@@ -227,7 +227,6 @@ touchpad_accel_profile_linear(struct motion_filter *filter,
 
 	/* Convert to in/s */
 	speed_in = v_us2s(speed_in) / accel_filter->dpi;
-	fprintf(stderr, "[BEN DEBUG] %f in/s\n", speed_in);
 
 	if (speed_in <= curve[0].x) {
 		factor = curve[0].y;

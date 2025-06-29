@@ -218,7 +218,8 @@ touchpad_accel_profile_linear(struct motion_filter *filter,
 	static const struct {
 		double x; /* input speed in device units/ms */
 		double y; /* output speed factor */
-	} curve[] = {{0.0, 0.0},
+	} curve[] = {	  //
+			  //  {0.0, 0.0},
 		     {0.43, 1.37 / 0.43},
 		     {1.25, 5.30 / 1.25},
 		     {3.86, 24.30 / 3.86},

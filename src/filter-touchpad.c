@@ -248,13 +248,8 @@ touchpad_accel_profile_linear(struct motion_filter *filter,
 		factor = y0 + t * (y1 - y0);
 	}
 
-	// The Y values in the curve are speed, not coefficients, so we need to
-	// divide by the speed to get a coefficient we can return.
-	// Causes issues?
-	// factor /= speed_in == 0 ? 1 : speed_in;
-
 	factor *= accel_filter->speed_factor;
-	return factor * TP_MAGIC_SLOWDOWN;
+	return factor * TP_MAGIC_SLOWDOWN * 0.5;
 }
 
 static const struct motion_filter_interface accelerator_interface_touchpad = {

@@ -208,81 +208,56 @@ touchpad_accel_profile_linear(struct motion_filter *filter,
 {
 	struct touchpad_accelerator *accel_filter =
 		(struct touchpad_accelerator *)filter;
-	const double threshold = accel_filter->threshold; /* mm/s */
-	const double baseline = 0.9;
 	double factor; /* unitless */
+
+	/* The Windows Precision Touchpad acceleration curve is defined by a
+	 * series of points. The input speed is in device units/ms. Output is a
+	 * factor. The curve data is from the default SmoothMouseXCurve and
+	 * SmoothMouseYCurve registry keys.
+	 */
+	static const struct {
+		double x; /* input speed in device units/ms */
+		double y; /* output speed factor */
+			  // } curve[] = {{0.00000, 0.00000},
+			  //              {0.43001, 1.37000},
+			  //              {1.25000, 5.30001},
+			  //              {3.86001, 24.30001},
+			  //              {40.00000, 568.00000}};
+	} curve[] = {{0.00000, 0.00000},
+		     {0.43001, 0.51667},
+		     {1.25000, 0.70667},
+		     {3.86001, 1.04834},
+		     {400.00000, 4.0}};
+	const int npoints = ARRAY_LENGTH(curve);
 
 	/* Convert to mm/s because that's something one can understand */
 	speed_in = v_us2s(speed_in) * 25.4 / accel_filter->dpi;
 
-	/*
-	   Our acceleration function calculates a factor to accelerate input
-	   deltas with. The function is a double incline with a plateau,
-	   with a rough shape like this:
+	fprintf(stderr, "[BEN DEBUG] %f mm/s\n", speed_in);
 
-	  accel
-	 factor
-	   ^         ______
-	   |        )
-	   |  _____)
-	   | /
-	   |/
-	   +-------------> speed in
+	// /* Convert speed to device units/ms.
+	//  * speed_in is in device units/µs.
+	//  * 1ms = 1000µs.
+	//  */
+	// speed_in = speed_in * 1000;
 
-	   Except the second incline is a curve, but well, asciiart.
-
-	   The first incline is a linear function in the form
-		   y = ax + b
-		   where y is speed_out
-			 x is speed_in
-			 a is the incline of acceleration
-			 b is minimum acceleration factor
-	   for speeds up to the lower threshold, we decelerate, down to 30%
-	   of input speed.
-		   hence 1 = a * 7 + 0.3
-		       0.7 = a * 7  => a := 0.1
-		   deceleration function is thus:
-			y = 0.1x + 0.3
-
-	   The first plateau is the baseline.
-
-	   The second incline is a curve up, based on magic numbers
-	   obtained by trial-and-error.
-
-	   Above the second incline we have another plateau because
-	   by then you're moving so fast that extra acceleration doesn't
-	   help.
-
-	  Note:
-	  * The minimum threshold is a result of trial-and-error and
-	    has no other special meaning.
-	  * 0.3 is chosen simply because it is above the Nyquist frequency
-	    for subpixel motion within a pixel.
-	*/
-
-	if (speed_in < 7.0) {
-		factor = min(baseline, 0.1 * speed_in + 0.3);
-		/* up to the threshold, we keep factor 1, i.e. 1:1 movement */
-	} else if (speed_in < threshold) {
-		factor = baseline;
+	if (speed_in <= curve[0].x) {
+		factor = curve[0].y;
+	} else if (speed_in >= curve[npoints - 1].x) {
+		factor = curve[npoints - 1].y;
 	} else {
+		int i = 0;
+		while (i < npoints - 1 && speed_in > curve[i + 1].x) {
+			i++;
+		}
 
-		/* Acceleration function above the threshold is a curve up
-		   to four times the threshold, because why not.
+		const double x0 = curve[i].x;
+		const double y0 = curve[i].y;
+		const double x1 = curve[i + 1].x;
+		const double y1 = curve[i + 1].y;
 
-		   Don't assume anything about the specific numbers though, this was
-		   all just trial and error by tweaking numbers here and there, then
-		   the formula was optimized doing basic maths.
-
-		   You could replace this with some other random formula that gives
-		   the same numbers and it would be just as correct.
-
-		 */
-		const double upper_threshold = threshold * 4.0;
-		speed_in = min(speed_in, upper_threshold);
-
-		factor = 0.0025 * (speed_in / threshold) * (speed_in - threshold) +
-			 baseline;
+		double t = (speed_in - x0) / (x1 - x0);
+		factor = y0 + t * (y1 - y0);
 	}
 
 	factor *= accel_filter->speed_factor;

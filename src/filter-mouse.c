@@ -26,6 +26,7 @@
 #include "config.h"
 
 #include <assert.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +43,7 @@
 #define MINIMUM_THRESHOLD v_usec_from_millis(0.2)		/* in 1000dpi units/us */
 #define DEFAULT_ACCELERATION 2.0		/* unitless factor */
 #define DEFAULT_INCLINE 1.1			/* unitless factor */
+#define MOUSE_MAGIC_SLOWDOWN 0.5		/* unitless factor */
 
 struct pointer_accelerator {
 	struct motion_filter base;
@@ -58,7 +60,16 @@ struct pointer_accelerator {
 	double incline;   /* incline of the function */
 
 	int dpi;
+
+	double speed_factor; /* factor based on speed setting */
 };
+
+/* Map the [-1, 1] speed setting into a useful acceleration scale. */
+static inline double
+speed_factor(double s)
+{
+	return pow(s + 1, 2.38) * 0.95 + 0.05;
+}
 
 /**
  * Calculate the acceleration factor for the given delta with the timestamp.
@@ -188,22 +199,8 @@ accelerator_set_speed(struct motion_filter *filter, double speed_adjustment)
 
 	assert(speed_adjustment >= -1.0 && speed_adjustment <= 1.0);
 
-	/* Note: the numbers below are nothing but trial-and-error magic,
-	   don't read more into them other than "they mostly worked ok" */
-
-	/* delay when accel kicks in */
-	accel_filter->threshold =
-		DEFAULT_THRESHOLD - v_usec_from_millis(0.25) * speed_adjustment;
-	if (accel_filter->threshold < MINIMUM_THRESHOLD)
-		accel_filter->threshold = MINIMUM_THRESHOLD;
-
-	/* adjust max accel factor */
-	accel_filter->accel = DEFAULT_ACCELERATION + speed_adjustment * 1.5;
-
-	/* higher speed -> faster to reach max */
-	accel_filter->incline = DEFAULT_INCLINE + speed_adjustment * 0.75;
-
 	filter->speed_adjustment = speed_adjustment;
+	accel_filter->speed_factor = speed_factor(speed_adjustment);
 	return true;
 }
 
@@ -214,69 +211,45 @@ pointer_accel_profile_linear(struct motion_filter *filter,
 			     usec_t time)
 {
 	struct pointer_accelerator *accel_filter = (struct pointer_accelerator *)filter;
-	const double max_accel = accel_filter->accel;     /* unitless factor */
-	const double threshold = accel_filter->threshold; /* 1000dpi units/us */
-	const double incline = accel_filter->incline;
 	double factor; /* unitless */
 
-	/*
-	   Our acceleration function calculates a factor to accelerate input
-	   deltas with. The function is a double incline with a plateau,
-	   with a rough shape like this:
+	/* The Windows Precision Touchpad acceleration curve is defined by a
+	 * series of points. Its input is inches/second and its output is an
+	 * acceleration factor. The curve data is from the default
+	 * SmoothMouseXCurve and SmoothMouseYCurve registry keys.
+	 */
+	static const struct {
+		double x; /* input speed in inches/second */
+		double y; /* output speed factor */
+	} curve[] = {
+		{0.43, 1.37 / 0.43},
+		{1.25, 5.30 / 1.25},
+		{3.86, 24.30 / 3.86},
+		{40.0, 568.0 / 40.0},
+	};
+	const int npoints = ARRAY_LENGTH(curve);
 
-	  accel
-	 factor
-	   ^
-	   |        /
-	   |  _____/
-	   | /
-	   |/
-	   +-------------> speed in
+	/* Mouse motion is normalized to 1000 dpi. */
+	speed_in = v_us2s(speed_in) / DEFAULT_MOUSE_DPI;
 
-	   The two inclines are linear functions in the form
-		   y = ax + b
-		   where y is speed_out
-			 x is speed_in
-			 a is the incline of acceleration
-			 b is minimum acceleration factor
-
-	   for speeds up to 0.07 u/ms, we decelerate, down to 30% of input
-	   speed.
-		   hence 1 = a * 0.07 + 0.3
-		       0.7 = a * 0.07 => a := 10
-		   deceleration function is thus:
-			y = 10x + 0.3
-
-	  Note:
-	  * 0.07u/ms as threshold is a result of trial-and-error and
-	    has no other intrinsic meaning.
-	  * 0.3 is chosen simply because it is above the Nyquist frequency
-	    for subpixel motion within a pixel.
-	*/
-	if (v_us2ms(speed_in) < 0.07) {
-		factor = 10 * v_us2ms(speed_in) + 0.3;
-		/* up to the threshold, we keep factor 1, i.e. 1:1 movement */
-	} else if (speed_in < threshold) {
-		factor = 1;
-
+	if (speed_in <= curve[0].x) {
+		factor = curve[0].y;
+	} else if (speed_in >= curve[npoints - 1].x) {
+		factor = curve[npoints - 1].y;
 	} else {
-		/* Acceleration function above the threshold:
-			y = ax' + b
-			where T is threshold
-			      x is speed_in
-			      x' is speed
-			and
-				y(T) == 1
-			hence 1 = ax' + 1
-				=> x' := (x - T)
-		 */
-		factor = incline * v_us2ms(speed_in - threshold) + 1;
+		int i = 0;
+		while (i < npoints - 1 && speed_in > curve[i + 1].x)
+			i++;
+
+		const double x0 = curve[i].x;
+		const double y0 = curve[i].y;
+		const double x1 = curve[i + 1].x;
+		const double y1 = curve[i + 1].y;
+		const double t = (speed_in - x0) / (x1 - x0);
+		factor = y0 + t * (y1 - y0);
 	}
 
-	/* Cap at the maximum acceleration factor */
-	factor = min(max_accel, factor);
-
-	return factor;
+	return factor * accel_filter->speed_factor * MOUSE_MAGIC_SLOWDOWN;
 }
 
 static const struct motion_filter_interface accelerator_interface = {

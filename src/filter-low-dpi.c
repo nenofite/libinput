@@ -26,6 +26,7 @@
 #include "config.h"
 
 #include <assert.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +43,7 @@
 #define MINIMUM_THRESHOLD v_usec_from_millis(0.2)		/* in units/us */
 #define DEFAULT_ACCELERATION 2.0		/* unitless factor */
 #define DEFAULT_INCLINE 1.1			/* unitless factor */
+#define MOUSE_MAGIC_SLOWDOWN 0.5		/* unitless factor */
 
 struct pointer_accelerator_low_dpi {
 	struct motion_filter base;
@@ -58,7 +60,16 @@ struct pointer_accelerator_low_dpi {
 	double incline;   /* incline of the function */
 
 	int dpi;
+
+	double speed_factor; /* factor based on speed setting */
 };
+
+/* Map the [-1, 1] speed setting into a useful acceleration scale. */
+static inline double
+speed_factor(double s)
+{
+	return pow(s + 1, 2.38) * 0.95 + 0.05;
+}
 
 /**
  * Custom acceleration function for mice < 1000dpi.
@@ -79,28 +90,40 @@ pointer_accel_profile_linear_low_dpi(struct motion_filter *filter,
 	struct pointer_accelerator_low_dpi *accel_filter =
 		(struct pointer_accelerator_low_dpi *)filter;
 
-	double max_accel = accel_filter->accel;     /* unitless factor */
-	double threshold = accel_filter->threshold; /* units/us */
-	const double incline = accel_filter->incline;
-	double dpi_factor = accel_filter->dpi / (double)DEFAULT_MOUSE_DPI;
 	double factor; /* unitless */
 
-	/* dpi_factor is always < 1.0, increase max_accel, reduce
-	   the threshold so it kicks in earlier */
-	max_accel /= dpi_factor;
-	threshold *= dpi_factor;
+	static const struct {
+		double x; /* input speed in inches/second */
+		double y; /* output speed factor */
+	} curve[] = {
+		{0.43, 1.37 / 0.43},
+		{1.25, 5.30 / 1.25},
+		{3.86, 24.30 / 3.86},
+		{40.0, 568.0 / 40.0},
+	};
+	const int npoints = ARRAY_LENGTH(curve);
 
-	/* see pointer_accel_profile_linear for a long description */
-	if (v_us2ms(speed_in) < 0.07)
-		factor = 10 * v_us2ms(speed_in) + 0.3;
-	else if (speed_in < threshold)
-		factor = 1;
-	else
-		factor = incline * v_us2ms(speed_in - threshold) + 1;
+	/* Low-DPI mouse motion is in device units, so use its reported DPI. */
+	speed_in = v_us2s(speed_in) / accel_filter->dpi;
 
-	factor = min(max_accel, factor);
+	if (speed_in <= curve[0].x) {
+		factor = curve[0].y;
+	} else if (speed_in >= curve[npoints - 1].x) {
+		factor = curve[npoints - 1].y;
+	} else {
+		int i = 0;
+		while (i < npoints - 1 && speed_in > curve[i + 1].x)
+			i++;
 
-	return factor;
+		const double x0 = curve[i].x;
+		const double y0 = curve[i].y;
+		const double x1 = curve[i + 1].x;
+		const double y1 = curve[i + 1].y;
+		const double t = (speed_in - x0) / (x1 - x0);
+		factor = y0 + t * (y1 - y0);
+	}
+
+	return factor * accel_filter->speed_factor * MOUSE_MAGIC_SLOWDOWN;
 }
 
 static inline double
@@ -194,22 +217,8 @@ accelerator_set_speed(struct motion_filter *filter, double speed_adjustment)
 
 	assert(speed_adjustment >= -1.0 && speed_adjustment <= 1.0);
 
-	/* Note: the numbers below are nothing but trial-and-error magic,
-	   don't read more into them other than "they mostly worked ok" */
-
-	/* delay when accel kicks in */
-	accel_filter->threshold =
-		DEFAULT_THRESHOLD - v_usec_from_millis(0.25) * speed_adjustment;
-	if (accel_filter->threshold < MINIMUM_THRESHOLD)
-		accel_filter->threshold = MINIMUM_THRESHOLD;
-
-	/* adjust max accel factor */
-	accel_filter->accel = DEFAULT_ACCELERATION + speed_adjustment * 1.5;
-
-	/* higher speed -> faster to reach max */
-	accel_filter->incline = DEFAULT_INCLINE + speed_adjustment * 0.75;
-
 	filter->speed_adjustment = speed_adjustment;
+	accel_filter->speed_factor = speed_factor(speed_adjustment);
 	return true;
 }
 
